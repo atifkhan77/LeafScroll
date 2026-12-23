@@ -1,0 +1,21 @@
+.leaves .head { justify-content: space-between; }
+.leaves .head h1 { font-size: 2rem; }
+input[type=search] { width: 100%; min-height: 46px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); }
+.filters { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; margin-top: 10px; align-items: center; }
+.filters select { min-width: 0; }
+.tick { display: flex; align-items: center; gap: 8px; margin: 0; min-height: 44px; white-space: nowrap; }
+.tick input { width: 20px; height: 20px; accent-color: var(--accent); }
+.leaves .count { min-height: 44px; margin-top: 10px; }
+.leaflist { list-style: none; padding: 0; }
+.leaflist li { border-top: 1px solid var(--line); content-visibility: auto; contain-intrinsic-size: auto 110px; }
+.leaflist button { display: grid; gap: 4px; width: 100%; padding: 14px 0 14px 14px; border-left: 4px solid var(--c); }
+.leaflist b { font: 600 1.1rem/1.2 var(--serif); }
+.leaflist button:hover b { text-decoration: underline; }
+.leaflist .core2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.leaflist .mine { color: var(--c); font-size: .925rem; }
+.editcard .row { margin-top: 12px; }
+.editcard textarea { font: 400 1.1rem/1.45 var(--serif); }
+.editcard p { margin-top: 8px; }
+.toast button { margin-left: 14px; min-height: 32px; font-weight: 650; text-decoration: underline; }
+.backup .row { margin: 10px 0 18px; }
+@media (max-width: 480px) { .filters { grid-template-columns: 1fr 1fr; } }

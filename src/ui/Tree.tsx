@@ -45,7 +45,7 @@ export function Tree({ onTap, onAsk }: { onTap: (id: string) => void; onAsk: () 
     if (S.cards.has(id)) { due ||= d; note ||= !!v.graft; }
   }
   for (const v of S.vines.values()) names += v.id + v.name + '\n';
-  const items = useMemo(() => withGhosts(now), [leaves, S.cards.size]);
+  const items = useMemo(() => withGhosts(now), [leaves, S.cards.size, S.edits]);
   const vines = useMemo(() => [...S.vines.values()], [names]);
   const vine = vines.some((v) => S.nodes.has(v.a) && S.nodes.has(v.b) && S.cards.has(v.a) && S.cards.has(v.b));
   const n = S.nodes.size;
@@ -53,7 +53,7 @@ export function Tree({ onTap, onAsk }: { onTap: (id: string) => void; onAsk: () 
     <div class="tree">
       <header class="treebar">
         <div><h1>Your tree</h1><p class="soft small">{n ? `${n} idea${n > 1 ? 's' : ''} planted. ${seasonLine(S.nodes, now) || 'Dashed leaves are waiting.'}` : 'Nothing planted yet. Tap a dashed leaf to begin.'}</p></div>
-        <div class="row"><button class="btn slim" onClick={onAsk}>Ask your tree</button><button class="btn slim" onClick={shareTree}>Share and compare</button></div>
+        <div class="row"><a class="btn slim" href="#list">Search leaves</a><button class="btn slim" onClick={onAsk}>Ask your tree</button><button class="btn slim" onClick={shareTree}>Share and compare</button></div>
         {(due || vine || note) && <p class="key treekey">{due && <span><i class="kd" />Ready to revisit</span>}{vine && <span><i class="kv" />Named vine</span>}{note && <span><b aria-hidden="true">*</b>Your note</span>}</p>}
       </header>
       <TreeCanvas items={items} vines={vines} books={(id) => S.books.get(id)} onTap={(c) => onTap(c.id)} />

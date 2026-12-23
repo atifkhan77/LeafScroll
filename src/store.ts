@@ -27,6 +27,9 @@ export const S = {
   seen: {} as Record<string, number>,
   jobs: [] as Job[],
   toast: '' as string,
+  toastAct: null as { label: string; run: () => void } | null,
+  hidden: {} as Record<string, number>, // cards the reader rejected, and when. A planted card is never hidden.
+  edits: 0, // cards edited since the app opened, so the tree knows to redraw their titles
   storageError: false,
 };
 
@@ -68,6 +71,8 @@ export async function boot() {
     Object.assign(S.prefs, d.kv.get('prefs'));
     S.deck = (d.kv.get('deck') as Deck) ?? null;
     S.seen = (d.kv.get('seen') as Record<string, number>) ?? {};
+    S.hidden = (d.kv.get('hidden') as Record<string, number>) ?? {};
+    for (const id of Object.keys(S.hidden)) if (isHidden(id)) S.cards.delete(id);
   } catch { S.storageError = true; }
   ensureDeck();
   applyTheme(S.prefs.theme);
@@ -88,15 +93,17 @@ export function setPrefs(p: Partial<Prefs>) {
 }
 
 let toastTimer = 0;
-export function toast(t: string) {
+export function toast(t: string, act: typeof S.toastAct = null) {
   S.toast = t;
+  S.toastAct = act;
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => { S.toast = ''; bump(); }, 3200);
+  toastTimer = window.setTimeout(clearToast, act ? 8000 : 3200);
   bump();
 }
+export function clearToast() { S.toast = ''; S.toastAct = null; bump(); }
 
 /** Listeners fire after a local change, so the optional cloud module can sync without the core knowing it exists. */
-export const hooks: { node?: (id: string, n: TreeNode | null) => void; graft?: (id: string, text: string | null) => void; vine?: (id: string, v: Vine | null) => void } = {};
+export const hooks: { /** `was` is the leaf before the change: absent when newly planted. */ node?: (id: string, n: TreeNode | null, was?: TreeNode) => void; graft?: (id: string, text: string | null) => void; vine?: (id: string, v: Vine | null) => void } = {};
 
 export function plant(id: string) {
   if (S.nodes.has(id)) return;
@@ -154,10 +161,10 @@ const cutVinesOf = (cardId: string) => { for (const v of [...S.vines.values()]) 
 export function uproot(id: string) {
   cutVinesOf(id);
   if (S.vineOffer?.a === id || S.vineOffer?.b === id) S.vineOffer = null;
-  const d = activeDeck();
+  const d = activeDeck(), was = S.nodes.get(id);
   if (S.nodes.delete(id) && d?.ids.includes(id)) d.planted = Math.max(0, d.planted - 1);
   save(db.del('nodes', id));
-  hooks.node?.(id, null);
+  hooks.node?.(id, null, was);
   bump();
 }
 export function answerRecall(id: string, correct: boolean) {
@@ -166,7 +173,7 @@ export function answerRecall(id: string, correct: boolean) {
   const next = review(n, correct, Date.now());
   S.nodes.set(id, next);
   save(db.put('nodes', next));
-  hooks.node?.(id, next);
+  hooks.node?.(id, next, n);
   bump();
 }
 export function attachTake(cardId: string, takeId: string | undefined) {
@@ -177,6 +184,41 @@ export function attachTake(cardId: string, takeId: string | undefined) {
   bump();
 }
 export function addTake(t: Take) { S.takes.push(t); save(db.put('takes', t)); bump(); }
+
+// ---------- fixing cards ----------
+export const isHidden = (id: string) => id in S.hidden && !S.nodes.has(id);
+/** Removes a poor card for good: it stays away even if the book is read again. */
+export function hideCard(id: string) {
+  const c = S.cards.get(id);
+  if (!c || S.nodes.has(id)) return;
+  const decks = [S.deck, S.side].flatMap((d) => { const i = d?.ids.indexOf(id) ?? -1; return i < 0 ? [] : [{ d: d!, i }]; });
+  S.hidden[id] = Date.now();
+  S.cards.delete(id);
+  for (const { d, i } of decks) { d.ids.splice(i, 1); if (i < d.pos) d.pos--; }
+  const keep = () => { save(db.setKv('hidden', { ...S.hidden })); if (S.deck) save(db.setKv('deck', S.deck)); };
+  save(db.del('cards', id));
+  keep();
+  toast('Card removed. It will not come back.', { label: 'Undo', run: () => {
+    delete S.hidden[id];
+    S.cards.set(id, c);
+    for (const { d, i } of decks) if ((d === S.deck || d === S.side) && !d.ids.includes(id)) d.ids.splice(i, 0, id);
+    if (c.engine !== 'seed' || c.edited) save(db.put('cards', c));
+    keep();
+    clearToast();
+  } });
+}
+export const TITLE_MAX = 90, CORE_MAX = 500;
+/** The id stays, so the leaf, its note, its vines and its counter-takes stay with it. */
+export function editCard(id: string, title: string, core: string) {
+  const c = S.cards.get(id), t = title.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX), x = core.replace(/\s+/g, ' ').trim().slice(0, CORE_MAX);
+  if (!c || !t || !x || (t === c.title && x === c.core)) return;
+  // An on-device question is the old sentence with a word missing, so it goes when the sentence changes.
+  const next: Card = { ...c, title: t, core: x, edited: true, quiz: c.engine === 'local' && x !== c.core ? undefined : c.quiz };
+  S.cards.set(id, next);
+  S.edits++;
+  save(db.put('cards', next));
+  bump();
+}
 
 export function setPos(i: number) {
   const d = activeDeck();
@@ -246,6 +288,8 @@ export function cancelJob(id: string) {
   S.jobs = S.jobs.filter((x) => x.id !== id);
   bump();
 }
+/** Not one the reader removed, and not one they have rewritten. */
+const wanted = (c: Card) => !isHidden(c.id) && !S.cards.get(c.id)?.edited;
 async function onWorker(m: FromWorker) {
   const j = S.jobs.find((x) => x.id === m.job);
   if (!j) return;
@@ -268,7 +312,7 @@ async function onWorker(m: FromWorker) {
         send({ type: 'cancel', job: j.id });
         const b: Book = { ...m.book, pillar: hit.book.pillar, status: 'ready', published: true };
         S.books.set(b.id, b);
-        const cards = hit.cards.map((c) => ({ ...c, bookId: b.id }));
+        const cards = hit.cards.map((c) => ({ ...c, bookId: b.id })).filter(wanted);
         cards.forEach((c) => S.cards.set(c.id, c));
         save(db.put('books', b)); save(db.put('cards', ...cards));
         j.ms = performance.now() - j.started; j.count = cards.length; j.note = 'Found in the shared pool, so its ideas were ready at once.';
@@ -277,7 +321,7 @@ async function onWorker(m: FromWorker) {
     }
     if (old) {
       // Re-reading: clear cards that were never planted, so the new set replaces them.
-      const gone = bookCards(old.id).filter((c) => c.engine !== 'seed' && !S.nodes.has(c.id)).map((c) => c.id);
+      const gone = bookCards(old.id).filter((c) => c.engine !== 'seed' && !c.edited && !S.nodes.has(c.id)).map((c) => c.id);
       gone.forEach((id) => S.cards.delete(id));
       save(db.del('cards', ...gone));
     }
@@ -285,11 +329,12 @@ async function onWorker(m: FromWorker) {
     save(db.put('books', m.book));
     send({ type: 'go', job: j.id });
   } else if (m.type === 'cards') {
-    for (const c of m.cards) S.cards.set(c.id, c);
-    j.count += m.cards.length;
-    save(db.put('cards', ...m.cards));
+    const fresh = m.cards.filter(wanted);
+    for (const c of fresh) S.cards.set(c.id, c);
+    j.count += fresh.length;
+    save(db.put('cards', ...fresh));
   } else if (m.type === 'progress') {
-    j.done = Math.max(j.done, m.done); j.label = m.label;
+    j.done = Math.max(j.done, m.done); j.label = m.label; j.cost = m.cost ?? j.cost;
   } else if (m.type === 'done') {
     const b = S.books.get(j.bookId!);
     if (b) { b.status = 'ready'; b.pillar = m.pillar; save(db.put('books', b)); }
@@ -299,12 +344,12 @@ async function onWorker(m: FromWorker) {
 }
 export function removeBook(id: string) {
   const ids = bookCards(id).map((c) => c.id);
-  ids.forEach((c) => { cutVinesOf(c); S.cards.delete(c); if (S.nodes.delete(c)) hooks.node?.(c, null); });
+  ids.forEach((c) => { cutVinesOf(c); S.cards.delete(c); const was = S.nodes.get(c); if (S.nodes.delete(c)) hooks.node?.(c, null, was); });
   S.books.delete(id);
   S.jobs = S.jobs.filter((j) => j.bookId !== id);
   save(db.del('cards', ...ids)); save(db.del('nodes', ...ids)); save(db.del('books', id));
   const seed = SEED_BOOKS.find((b) => b.id === id);
-  if (seed) { S.books.set(id, seed); SEED_CARDS.filter((c) => c.bookId === id).forEach((c) => S.cards.set(c.id, c)); }
+  if (seed) { S.books.set(id, seed); SEED_CARDS.filter((c) => c.bookId === id && !isHidden(c.id)).forEach((c) => S.cards.set(c.id, c)); }
   if (S.side?.bookId === id) S.side = null;
   S.deck = S.deck && S.deck.ids.every((c) => S.cards.has(c)) ? S.deck : null;
   ensureDeck();

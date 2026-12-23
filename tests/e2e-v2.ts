@@ -1,7 +1,7 @@
 // Drives the v2 features in installed Chrome. Needs `npm run build` first.
 //   node tests/e2e-v2.ts [screenshot dir]        ONLY=upgrade REPEAT=6 runs one scenario several times at once
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium, type BrowserContextOptions, type Page } from 'playwright-core';
 import { preview } from 'vite';
 import { DAY, plantNode } from '../src/algo.ts';
@@ -410,8 +410,77 @@ async function askEdges() {
   return 'ask: opens offline, crisis gets no cards, focus returns';
 }
 
+/** Backup, card fixing and the list, on a phone. The second half runs in a browser that has never seen the first. */
+async function care(colorScheme: 'light' | 'dark') {
+  const look = { ...PHONE, colorScheme, acceptDownloads: true }, { ctx, p } = await open('care ' + colorScheme, look);
+  const snap = async (q: Page, n: string) => { await q.waitForTimeout(350); await shot(q, `care-${colorScheme}-${n}`); await fits(q, n); };
+  const theme = { k: 'prefs', v: { theme: colorScheme === 'dark' ? 'linear-violet' : 'warm-parchment', name: 'Sam', engine: 'claude', key: 'sk-ant-SECRET', model: 'claude-opus-5-6' } };
+  await seed(p, 2, { nodes: [{ ...plantNode(OBSTACLE.id, now), graft: 'Try this on Monday.' }, plantNode(GEOGRAPHY.id, now - 1000), plantNode(FORTUNE.id, now - 2000)], kv: [deck(ENVY, LOSS, BROOKS), theme] });
+  await p.goto(url); await p.waitForSelector('.slide');
+
+  // Remove a card, undo, remove it again.
+  await snap(p, '1-card');
+  const slides = async () => p.locator('article.slide').evaluateAll((xs) => xs.map((x) => x.getAttribute('aria-label')));
+  const first = p.locator('article.slide').first();
+  await button(first, 'Not a good idea').click();
+  await until('the card leaves the feed', async () => !(await slides()).includes(ENVY.title));
+  await snap(p, '2-removed');
+  await button(p, 'Undo').click();
+  await until('Undo brings it back to its place', async () => (await slides())[0] === ENVY.title);
+  await slide(p, 0); await button(first, 'Not a good idea').click();
+  await until('it leaves again', async () => (await slides()).length === 2);
+  await p.reload(); await p.waitForSelector('.slide');
+  assert.deepEqual(await slides(), [LOSS.title, BROOKS.title], 'it stays away after a reload, and the rest of the deck is kept');
+
+  // Edit a card with the keyboard.
+  await button(first, 'Edit card').click();
+  await p.getByLabel('Title', { exact: true }).fill('thrown away'); await p.keyboard.press('Escape');
+  await first.getByRole('heading', { name: LOSS.title }).waitFor();
+  assert.equal(await p.evaluate(() => document.activeElement?.textContent), 'Edit card', 'focus returns to Edit card');
+  await button(first, 'Edit card').click(); await snap(p, '3-edit');
+  await p.getByLabel('Idea', { exact: true }).fill('Losing ten hurts more than winning ten helps.');
+  await p.getByLabel('Title', { exact: true }).fill('Losses Hurt More'); await p.keyboard.press('Enter');
+  await first.getByRole('heading', { name: 'Losses Hurt More' }).waitFor();
+  await p.reload(); await p.getByRole('heading', { name: 'Losses Hurt More' }).waitFor();
+
+  // The list.
+  await tree(p); await snap(p, '4-tree'); await p.getByRole('link', { name: 'Search leaves' }).click();
+  const list = p.getByRole('listitem'), field = p.getByLabel('Search your leaves'), said = p.locator('.count [role=status]');
+  assert.deepEqual(await list.locator('b').allTextContents(), [OBSTACLE.title, GEOGRAPHY.title, FORTUNE.title]);
+  await snap(p, '5-list');
+  await field.fill('monday'); assert.equal(await said.textContent(), '1 of 3 leaves'); assert.equal(await list.locator('b').textContent(), OBSTACLE.title);
+  await field.fill('quillfeather'); await p.getByText('No leaf matches').waitFor(); await snap(p, '6-none');
+  await button(p, 'Clear').click(); await p.getByLabel('Has a note').check(); assert.equal(await list.count(), 1);
+  await list.getByRole('button').click(); const s = sheet(p, 'In your tree'); await s.getByText('Try this on Monday.').waitFor();
+  await button(s, 'Close').click(); await s.waitFor({ state: 'detached' });
+  assert.equal(await list.count(), 1, 'the search is still there after closing the card');
+
+  // An edit made from the tree shows there at once.
+  await tree(p); const t = await openLeaf(p, GEOGRAPHY); await button(t, 'Edit card').click();
+  await t.getByLabel('Title', { exact: true }).fill('Land Comes First'); await button(t, 'Save changes').click(); await button(t, 'Close').click();
+  await p.locator('.canvas .n[aria-label^="Land Comes First"]').waitFor({ state: 'attached' });
+
+  // Backup, then a new device.
+  await p.goto(url + '#you'); await button(p, 'Save a backup').scrollIntoViewIfNeeded();
+  const [file] = await Promise.all([p.waitForEvent('download'), button(p, 'Save a backup').click()]);
+  assert.match(file.suggestedFilename(), /^leafscroll-backup-\d{4}-\d+-\d+\.json$/);
+  await p.getByText('Your backup is in').waitFor(); await snap(p, '7-backup');
+  const path = await file.path(), text = readFileSync(path, 'utf8');
+  assert.ok(!text.includes('SECRET'), 'the API key is in the backup');
+  const two = await open('care, new device', look), q = two.p, pick = q.getByLabel('Backup file');
+  await q.goto(url + '#you'); await button(q, 'Restore a backup').waitFor();
+  await pick.setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('nope') });
+  await q.getByText('This file is not a LeafScroll backup').waitFor();
+  await pick.setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+  await q.getByText('Restored 2 ideas, 3 leaves and 1 note.').waitFor(); await snap(q, '8-restored');
+  await q.reload(); await tree(q); assert.equal(await planted(q), 3);
+  assert.equal((await node(q, OBSTACLE))?.graft, 'Try this on Monday.');
+  await ctx.close(); await two.ctx.close();
+  return `care, ${colorScheme}: remove, undo, edit, search, back up and restore`;
+}
+
 try {
-  const all: [string, () => Promise<string>][] = [['graft', graft], ['daily deck', dailyDeck], ['vine named', vineNamed], ['vine cut', vineCut], ['seasons', seasons], ['ask', ask], ['ask edges', askEdges], ['upgrade', upgrade], ['phone light', () => phone('light')], ['phone dark', () => phone('dark')]];
+  const all: [string, () => Promise<string>][] = [['care light', () => care('light')], ['care dark', () => care('dark')], ['graft', graft], ['daily deck', dailyDeck], ['vine named', vineNamed], ['vine cut', vineCut], ['seasons', seasons], ['ask', ask], ['ask edges', askEdges], ['upgrade', upgrade], ['phone light', () => phone('light')], ['phone dark', () => phone('dark')]];
   const { ONLY, REPEAT = '1' } = process.env;
   const runs = Array.from({ length: +REPEAT }, () => all.filter(([n]) => !ONLY || n === ONLY)).flat().map(([n, f]) => [n, f()] as const);
   const r = await Promise.allSettled(runs.map(([, x]) => x));

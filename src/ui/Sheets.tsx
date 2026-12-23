@@ -24,7 +24,7 @@ export function CardSheet({ id, onClose, onTakes }: { id: string; onClose: () =>
   if (!c) return null;
   return (
     <Sheet title={S.nodes.has(id) ? 'In your tree' : 'Not planted yet'} onClose={onClose}>
-      <div style={color(c.pillar)}><Idea card={c} onTakes={onTakes}>{S.nodes.has(id) && <button class="btn quiet" onClick={() => { uproot(id); onClose(); }}>Remove from tree</button>}</Idea></div>
+      <div style={color(c.pillar)}><Idea card={c} onTakes={onTakes} onGone={onClose}>{S.nodes.has(id) && <button class="btn quiet" onClick={() => { uproot(id); onClose(); }}>Remove from tree</button>}</Idea></div>
     </Sheet>
   );
 }
@@ -50,7 +50,7 @@ export function TakesSheet({ id, onClose }: { id: string; onClose: () => void })
         <div class="take" key={t.id}>
           <p><b>{TAGS.find(([k]) => k === t.tag)![1]}.</b> {t.body}</p>
           <div class="row small soft" style={{ marginTop: 6 }}>
-            <span>{t.by}{t.helpful ? `, insightful to ${t.helpful}` : ''}</span>
+            <span>{t.by}{t.helpful ? `, insightful to ${t.helpful}` : ''}{cloud.takeState(t.id) && `. ${cloud.takeState(t.id)}.`}</span>
             {cloud.user && !t.mine && !t.id.startsWith('ed-') && <button class="btn quiet slim" onClick={() => cloud.vote(t)}>Insightful</button>}
             {node && <button class="btn quiet slim" onClick={() => attachTake(id, node.takeId === t.id ? undefined : t.id)}>{node.takeId === t.id ? 'Detach from my leaf' : 'Attach to my leaf'}</button>}
           </div>

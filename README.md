@@ -26,6 +26,9 @@ It runs in the browser, installs like an app, works offline and needs no account
 | **Seasons** | Leaves come back after 3, 7 and 21 days. A due leaf turns amber and gains a ring. There are no streaks or badges. |
 | **Ask your tree** | Describe a dilemma and get a leaf you planted that fits it, or a plain "nothing fits". |
 | **Counter-takes** | Add a contradiction, nuance, example or link to another book to any idea. |
+| **Search leaves** | Find a leaf by a word, book, subject or your own note, in a plain list. |
+| **Fix or remove a card** | Rewrite a card's title and idea, or tap "Not a good idea" and it stays away, even if the book is read again. |
+| **Back up and restore** | Save your ideas, leaves, notes, vines and counter-takes in one file. Restoring adds to what is already there. |
 | **Compare trees** | Share a link and see where two trees overlap. The tree is packed inside the link, so no server is involved. |
 
 The app starts with 32 ideas from well-known books, so there is something to read before you add your own.
@@ -52,7 +55,7 @@ To deploy, run `npm run build` and serve the `dist/` folder from any static host
 | `npm run preview` | Serve the production build locally |
 | `npm test` | Unit tests |
 | `npm run e2e` | Browser tests of the core app |
-| `npm run e2e:v2` | Browser tests of notes, vines, seasons and ask |
+| `npm run e2e:v2` | Browser tests of notes, vines, seasons, ask, search, card fixes and backup |
 | `npm run train` | Retrain the sentence-type model |
 
 ## How a book becomes ideas
@@ -78,7 +81,7 @@ flowchart LR
 
 This engine selects the author's own sentences. It cannot rewrite them, and its questions are fill-in-the-word.
 
-**Claude engine (optional).** Add a Claude API key under **You**, and Claude writes each idea fresh with a scenario question. It costs money for each book, billed to your key. If the key fails or the network drops, the rest of the book is finished on the device. The default model, Claude Opus 5.6, requires 30-day data retention on the Anthropic account.
+**Claude engine (optional).** Add a Claude API key under **You**, and Claude writes each idea fresh with a scenario question. It costs money for each book, billed to your key. If the key fails or the network drops, the rest of the book is finished on the device. If Claude cannot read one part, that part is read on the device and the app says so. The default model, Claude Opus 5.6, requires 30-day data retention on the Anthropic account.
 
 To see the cards for a file without opening the app:
 
@@ -114,8 +117,9 @@ It is tuned to say nothing rather than guess. It finds cards from your own books
 | Questions to your tree | Never stored or sent. |
 | Claude API key | Stored in your browser and sent only to Anthropic. |
 | Share links | Contain your planted ideas, but not your notes or vines. Anyone with the link can read them. |
+| Backup files | Saved to your downloads. They contain your private notes, but not your Claude API key or the book files. |
 
-Clearing your browser's site data deletes your tree unless you have synced it.
+Clearing your browser's site data deletes your tree. To keep it, save a backup under **You**. Sync also keeps it, except for leaves from private books.
 
 A question to your tree that suggests self-harm gets a pointer to human help instead of cards. This recognises English phrases only.
 
@@ -123,15 +127,17 @@ A question to your tree that suggests self-harm gets a pointer to human help ins
 
 Sync, the shared pool of books, public trees and shared counter-takes need a [Supabase](https://supabase.com) project. Everything else works without one.
 
-1. Create a project and run these in order: `supabase/migrations/0001_init.sql`, `supabase/migrations/0002_v2.sql`, `supabase/seed.sql`.
+1. Create a project and run these in order: `supabase/migrations/0001_init.sql`, `supabase/migrations/0002_v2.sql`, `supabase/migrations/0003_uprooted.sql`, `supabase/seed.sql`.
 2. Copy `.env.example` to `.env.local` and fill in the URL and anon key.
 3. Add your site's address to the Auth redirect list.
 
-If you already run version 1, apply `0002_v2.sql` before you deploy this version. Otherwise signed-in readers will see "Sync failed".
+If you already run an earlier version, apply the migrations you do not have yet, in order, before you deploy this one. Otherwise signed-in readers will see "Sync failed".
 
 - **Trees are public** once synced. Notes and vines sync to tables that only their owner can read, and never appear in public trees.
 - **Private books do not sync.** Only leaves from starter and shared books do.
 - **Sharing a book is opt-in.** Only its cards are sent, never the file. On-device cards quote the author, so consider copyright before you share.
+- **Removing a leaf removes it on every device,** even if you were offline at the time. Planting it again brings it back.
+- **Edited and removed cards** stay on the device where you changed them. A backup carries them to another one.
 - **When two devices edit the same note,** the later edit wins by device clock.
 - **Edits made while signed out** go to the next account that signs in on that device.
 
@@ -147,6 +153,8 @@ src/
   ask.ts       matches questions to leaves
   vine.ts      finds pairs of leaves worth connecting
   seasons.ts   when leaves come back
+  backup.ts    saves and restores one file
+  search.ts    finds planted leaves
   share.ts     packs a tree into a link
   store.ts     app state;  db.ts: browser storage;  cloud.ts: sync
 model/         training data, scripts and results
@@ -159,7 +167,7 @@ Built with Preact, TypeScript and Vite. PDF.js and fflate read the books.
 ## Testing
 
 ```sh
-npm test              # ranking, ingest, vines, seasons, ask and database rules
+npm test              # ranking, ingest, vines, seasons, ask, backup, sync and database rules
 npm run build         # the browser tests drive this build
 npm run e2e
 npm run e2e:v2
@@ -167,7 +175,7 @@ npm run e2e:v2
 
 The browser tests need Google Chrome installed. To include real files and save screenshots: `node tests/e2e.ts book.epub paper.pdf shots/`.
 
-The unit tests replace Claude with a mock and run the SQL on an in-memory Postgres. Live calls to Claude and a live Supabase project have not been tested.
+The unit tests replace Claude with a mock and run the SQL on an in-memory Postgres. The sync tests run several copies of the app against it as separate devices. Live calls to Claude and a live Supabase project have not been tested.
 
 `tests/ask-blind.test.ts` prints totals only, on purpose. Tuning Ask your tree to its individual misses would end the test's value.
 

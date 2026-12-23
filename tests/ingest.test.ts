@@ -100,3 +100,27 @@ test('Claude engine: request shape, then on-device fallback when the key is refu
     assert.match(bad.done.note, /rejected the API key/);
   } finally { globalThis.fetch = real; }
 });
+
+test('one unread part falls back to the device and says so; the cost survives a failure partway', async () => {
+  const real = globalThis.fetch;
+  let n = 0, fail: (n: number) => Response | null = () => null;
+  const say = (stop: string, text: string) => Response.json({ id: 'm', type: 'message', role: 'assistant', model: 'x', stop_reason: stop, content: [{ type: 'text', text }], usage: { input_tokens: 1000, output_tokens: 100 } });
+  const words = ['Rivers', 'Engines', 'Gardens', 'Markets', 'Planets', 'Letters'];
+  const go = () => { n = 0; return run(epub(), 'x.epub', { mode: 'claude', key: 'k', model: 'claude-opus-5-6' }); };
+  try {
+    globalThis.fetch = (async () => { const i = n++; return fail(i) ?? say('end_turn', JSON.stringify({ cards: [{ title: words[i % 6], pillar: 'History', coreIdea: words[i % 6] + ' reward patience.', tags: [] }] })); }) as any;
+    const all = await go(), parts = n;
+    assert.ok(parts >= 2); assert.equal(all.done.note, undefined);
+    fail = (i) => (i === 0 ? say('refusal', '') : null);
+    const one = await go();
+    assert.match(one.done.note, new RegExp(`could not read 1 of ${parts} parts`));
+    assert.ok(one.cards.some((c) => c.engine === 'local') && one.cards.some((c) => c.engine === 'claude'));
+    fail = (i) => (i === 0 ? say('end_turn', '{"cards":[]}') : null);
+    assert.equal((await go()).done.note, undefined, 'an empty answer is an answer');
+    fail = (i) => (i > 0 ? Response.json({ type: 'error', error: { type: 'authentication_error', message: 'no' } }, { status: 401 }) : null);
+    const cut = await go();
+    assert.match(cut.done.note, /rejected the API key/);
+    assert.ok(cut.done.cost > 0, 'what was spent is still shown');
+    assert.ok(cut.out.some((m) => m.type === 'progress' && m.cost! > 0));
+  } finally { globalThis.fetch = real; }
+});

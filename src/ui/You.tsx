@@ -3,6 +3,7 @@ import { S, setPrefs, toast } from '../store.ts';
 import { wipe } from '../db.ts';
 import { cloud } from '../cloud.ts';
 import { BookRow } from './Library.tsx';
+import { Backup } from './Backup.tsx';
 
 const THEMES: [string, string, string, string][] = [
   ['linear-violet', 'Linear Violet', '#141418', '#8B5CF6'], ['electric-emerald', 'Electric Emerald', '#131A16', '#10B981'],
@@ -79,6 +80,7 @@ export function You() {
       </section>
       <Account />
       <section><h2>Your data</h2>
+        <Backup />
         {sure ? <div class="row"><span>Erase every book, leaf and setting on this device? This cannot be undone.</span><button class="btn" onClick={async () => { await wipe(); localStorage.clear(); location.hash = ''; location.reload(); }}>Erase everything</button><button class="btn quiet" onClick={() => setSure(false)}>Keep</button></div>
           : <button class="btn" onClick={() => setSure(true)}>Erase this device</button>}
       </section>

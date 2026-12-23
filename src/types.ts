@@ -30,6 +30,8 @@ export interface Card {
   chapter: number;
   order: number;
   engine: 'seed' | 'local' | 'claude' | 'shared';
+  /** The reader changed its title or text on this device. */
+  edited?: boolean;
 }
 export interface Book {
   id: string;
@@ -59,6 +61,6 @@ export type ToWorker =
 export type FromWorker =
   | { type: 'meta'; job: string; book: Book }
   | { type: 'cards'; job: string; cards: Card[] }
-  | { type: 'progress'; job: string; done: number; label: string }
+  | { type: 'progress'; job: string; done: number; label: string; cost?: number }
   | { type: 'done'; job: string; pillar: Pillar; ms: number; note?: string; cost?: number }
   | { type: 'error'; job: string; message: string };

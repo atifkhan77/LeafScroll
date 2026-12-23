@@ -39,15 +39,22 @@ async function push(ids: string[]) {
   }
 }
 
-// ---------- private notes and vines ----------
+// ---------- edits waiting to be sent ----------
 // Every local edit waits here until the server has accepted it. While it waits, the local copy stands; otherwise the
 // server's copy does. The server keeps the newest edit and remembers removals, so no device has to compare clocks.
 // In localStorage because a mark must be on disk before the edit it describes can be lost. Values: null means removed.
-interface Waiting { notes: Record<string, { at: number; v: string | null }>; vines: Record<string, { at: number; v: Vine | null }> }
+// Leaves: 'plant' is a new leaf, 'replant' one removed and planted again before the removal was sent.
+// Counter-takes are public, so they wait for the account that wrote them. `alone`: the server does not have the card.
+interface Waiting {
+  leaves: Record<string, { at: number; v: 'plant' | 'replant' | null }>;
+  notes: Record<string, { at: number; v: string | null }>;
+  vines: Record<string, { at: number; v: Vine | null }>;
+  takes: Record<string, { at: number; uid: string; alone?: boolean }>;
+}
 const BOX = 'unsynced';
 let memory: string | null = null; // private mode
 const readBox = (): Waiting | null => { let s = memory; try { s ??= localStorage.getItem(BOX); } catch { /* private mode */ } return s ? JSON.parse(s) : null; };
-const waiting = () => readBox() ?? { notes: {}, vines: {} };
+const waiting = (): Waiting => ({ leaves: {}, notes: {}, vines: {}, takes: {}, ...readBox() }); // an older version kept only notes and vines
 const saveBox = (w: Waiting) => { const s = JSON.stringify(w); try { localStorage.setItem(BOX, s); memory = null; } catch { memory = s; } };
 const edit = (f: (w: Waiting) => void) => { const w = waiting(); f(w); saveBox(w); };
 
@@ -59,12 +66,53 @@ const iso = (t: number) => new Date(t).toISOString();
 // Cutting text to length can split an emoji, and Postgres refuses the half that is left.
 const clean = (s: string) => s.replace(/[\0\p{Cs}]/gu, '');
 
+const settle = (k: keyof Waiting, sent: [string, { at: number }][]) => edit((now) => { for (const [id, { at }] of sent) if (now[k][id]?.at === at) delete now[k][id]; });
+
+/** Leaves go first: removing one clears its note and vines on the server, so a note written after replanting must follow. */
+async function flushLeaves() {
+  const uid = cloud.user?.id, leaves = Object.entries(waiting().leaves);
+  if (!uid || !leaves.length) return;
+  const c = await client(), have = await known(leaves.map(([id]) => id)), up = leaves.filter(([id]) => have.has(id));
+  const gone = up.filter(([, { v }]) => v === null), again = up.filter(([, { v }]) => v === 'replant'), grown = up.filter(([, { v }]) => v);
+  const cut = [...gone, ...again];
+  if (cut.length) {
+    const { error } = await c.from('uprooted').upsert(cut.map(([id, { at }]) => ({ user_id: uid, card_id: id, at: iso(at) })), { onConflict: 'user_id,card_id' });
+    if (error) throw error;
+  }
+  settle('leaves', gone);
+  if (grown.length) {
+    const { error } = await c.from('uprooted').delete().eq('user_id', uid).in('card_id', grown.map(([id]) => id));
+    if (error) throw error;
+    await push(grown.map(([id]) => id));
+  }
+  // The server never had the private ones. If their book is shared later, publish() sends its leaves.
+  settle('leaves', [...grown, ...leaves.filter(([id]) => !have.has(id))]);
+}
+
+async function flushTakes() {
+  const uid = cloud.user?.id, mine = Object.entries(waiting().takes).filter(([, t]) => t.uid === uid);
+  if (!uid || !mine.length) return;
+  const c = await client(), takes = mine.flatMap(([id]) => S.takes.find((t) => t.id === id) ?? []), have = await known([...new Set(takes.map((t) => t.cardId))]);
+  settle('takes', mine.filter(([id]) => !takes.some((t) => t.id === id)));
+  let failed: unknown;
+  for (const t of takes) {
+    const at = waiting().takes[t.id]?.at;
+    if (at === undefined) continue;
+    if (!have.has(t.cardId)) { edit((w) => { if (w.takes[t.id]) w.takes[t.id].alone = true; }); continue; }
+    // A repeat of one that did arrive is ignored.
+    const { error } = await c.from('counter_takes').upsert({ id: t.id, card_id: t.cardId, user_id: uid, tag: t.tag, body: clean(t.body) }, { onConflict: 'id', ignoreDuplicates: true });
+    if (error) failed = error; else settle('takes', [[t.id, { at }]]);
+  }
+  bump();
+  if (failed) throw failed;
+}
+
 async function flush() {
+  await flushLeaves();
   const w = waiting(), notes = Object.entries(w.notes), vines = Object.entries(w.vines), uid = cloud.user?.id;
   if (!uid || !(notes.length || vines.length)) return;
   const c = await client();
   const have = await known([...new Set([...notes.map(([id]) => id), ...vines.flatMap(([, { v }]) => (v ? [v.a, v.b] : []))])]);
-  const settle = (k: keyof Waiting, sent: [string, { at: number }][]) => edit((now) => { for (const [id, { at }] of sent) if (now[k][id]?.at === at) delete now[k][id]; });
 
   const up = notes.filter(([id]) => have.has(id));
   if (up.length) {
@@ -87,7 +135,7 @@ async function flush() {
   }
 }
 
-async function rowsOf(table: 'leaf_notes' | 'vines', key: string, uid: string) {
+async function rowsOf(table: 'leaf_notes' | 'vines' | 'uprooted', key: string, uid: string) {
   const c = await client(), out: any[] = [];
   for (;;) {
     const { data, error } = await c.from(table).select('*').eq('user_id', uid).order(key).range(out.length, out.length + 499);
@@ -126,12 +174,32 @@ async function pullPrivate() {
   if (cut.length) await db.del('vines', ...cut);
 }
 
+/** Drops leaves that another device removed, unless they were planted here since. */
+async function prune(uid: string) {
+  const rows = await rowsOf('uprooted', 'card_id', uid);
+  if (cloud.user?.id !== uid) return;
+  const w = waiting(), gone: string[] = [], vines: string[] = [];
+  for (const r of rows) {
+    const n = S.nodes.get(r.card_id);
+    if (!n || w.leaves[r.card_id] || n.plantedAt > Date.parse(r.at)) continue;
+    S.nodes.delete(r.card_id);
+    gone.push(r.card_id);
+    for (const v of [...S.vines.values()]) if (v.a === r.card_id || v.b === r.card_id) { S.vines.delete(v.id); vines.push(v.id); }
+  }
+  if (!gone.length) return;
+  edit((now) => { for (const id of gone) delete now.notes[id]; for (const id of vines) delete now.vines[id]; });
+  await db.del('nodes', ...gone);
+  if (vines.length) await db.del('vines', ...vines);
+}
+
 async function pull() {
-  const c = await client();
-  const { data, error } = await c.from('user_tree_nodes').select(`card_id, planted_at, next_review_at, recall_stage, idea_cards(${COLS}, books(id, title, author, pillar, fingerprint_hash))`).eq('user_id', cloud.user!.id).limit(5000);
+  const c = await client(), uid = cloud.user!.id;
+  await flushLeaves();
+  await prune(uid);
+  const { data, error } = await c.from('user_tree_nodes').select(`card_id, planted_at, next_review_at, recall_stage, idea_cards(${COLS}, books(id, title, author, pillar, fingerprint_hash))`).eq('user_id', uid).limit(5000);
   if (error) throw error;
   for (const r of (data ?? []) as any[]) {
-    if (!r.idea_cards) continue;
+    if (!r.idea_cards || waiting().leaves[r.card_id]?.v === null) continue; // removed here while this was loading
     if (!S.cards.has(r.card_id)) {
       const card = toCard(r.idea_cards, r.idea_cards.chapter_index ?? 0);
       if (!card) continue;
@@ -148,6 +216,7 @@ async function pull() {
   await push([...S.nodes.keys()]);
   await pullPrivate();
   bump();
+  await flushTakes().catch(() => {}); // each one shows that it is still waiting
 }
 
 export const cloud = {
@@ -164,14 +233,19 @@ export const cloud = {
     });
     // Set before the SDK loads, so edits made offline or signed out are marked too.
     const send = () => { if (this.user) serial(flush).catch(() => {}); };
+    // What could not be sent goes out when the connection returns.
+    addEventListener('online', () => { if (this.user) serial(pull).catch(() => {}); });
     hooks.graft = (id, text) => { edit((w) => { w.notes[id] = { at: Date.now(), v: text }; }); send(); };
     hooks.vine = (id, v) => { edit((w) => { w.vines[id] = { at: v?.at ?? Date.now(), v }; }); send(); };
-    hooks.node = (id, n) => {
+    hooks.node = (id, n, was) => {
+      if (n && was) { if (this.user) serial(() => push([id])).catch(() => {}); return; } // a review: every pull sends these again
       if (!n && waiting().notes[id]) hooks.graft!(id, null);
-      if (!this.user) return;
-      const uid = this.user.id;
-      if (n) push([id]).catch(() => {});
-      else client().then((c) => c.from('user_tree_nodes').delete().match({ user_id: uid, card_id: id })).catch(() => {});
+      edit((w) => {
+        const before = w.leaves[id];
+        // Never earlier than the planting it ends, even if that came from a device with a fast clock.
+        w.leaves[id] = n ? { at: n.plantedAt, v: before && before.v !== 'plant' ? 'replant' : 'plant' } : { at: Math.max(Date.now(), was?.plantedAt ?? 0), v: null };
+      });
+      send();
     };
     const c = await client();
     const set = async (u: { id: string; email?: string } | undefined) => {
@@ -220,7 +294,7 @@ export const cloud = {
     await c.from('user_uploads').upsert({ user_id: this.user!.id, book_id: have?.id ?? b.id, status: 'ready' }, { onConflict: 'user_id,book_id' });
     b.published = true;
     await db.put('books', b);
-    push(list.filter((x) => S.nodes.has(x.id)).map((x) => x.id)).then(() => serial(flush)).catch(() => {});
+    push(list.filter((x) => S.nodes.has(x.id)).map((x) => x.id)).then(() => serial(flush)).then(() => serial(flushTakes)).catch(() => {});
     toast(have ? 'This book was already in the shared pool.' : 'Its ideas are now in the shared pool.');
   },
   async loadTakes(cardId: string) {
@@ -233,8 +307,17 @@ export const cloud = {
     }
     bump();
   },
+  /** Signed out, a counter-take stays on this device for good, as the form says. */
   async postTake(t: Take) {
-    if (this.user) await (await client()).from('counter_takes').insert({ id: t.id, card_id: t.cardId, user_id: this.user.id, tag: t.tag, body: t.body });
+    const uid = this.user?.id;
+    if (!uid) return;
+    edit((w) => { w.takes[t.id] = { at: t.at, uid }; });
+    await serial(flushTakes).catch(() => toast('Your counter-take is saved here, but could not be shared yet.'));
+  },
+  /** Why one of the reader's own takes is not public yet, or ''. */
+  takeState(id: string) {
+    const t = this.on ? waiting().takes[id] : undefined;
+    return !t ? '' : t.alone ? 'Only on this device, because this book is not shared' : 'Not shared yet';
   },
   async vote(t: Take) {
     const { error } = await (await client()).from('counter_take_votes').insert({ take_id: t.id, user_id: this.user!.id });

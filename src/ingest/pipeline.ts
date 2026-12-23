@@ -29,11 +29,14 @@ export async function ingest(job: string, name: string, buf: ArrayBuffer, engine
   const send = (cards: Card[]) => { if (cards.length) { total += cards.length; emit({ type: 'cards', job, cards }); } };
   const pillar = (): Pillar => topPillar(counts);
 
-  let claude: ReturnType<typeof import('./claude.ts')['claudeEngine']> | null = null;
+  type Claude = ReturnType<typeof import('./claude.ts')['claudeEngine']>;
+  let claude: Claude | null = null; // null once it has been given up on
+  let paid: Claude | null = null; // the same engine, kept for its running cost
+  let chunks = 0, missed = 0;
   let toCards!: typeof import('./claude.ts')['toCards'];
   if (engine.mode === 'claude' && engine.key) {
     const m = await import('./claude.ts');
-    claude = m.claudeEngine(engine.key, engine.model ?? 'claude-opus-5-6', signal);
+    claude = paid = m.claudeEngine(engine.key, engine.model ?? 'claude-opus-5-6', signal);
     toCards = m.toCards;
   }
 
@@ -56,26 +59,30 @@ export async function ingest(job: string, name: string, buf: ArrayBuffer, engine
       while (pool.size >= 6) await Promise.race(pool);
       if (signal.aborted) return;
       const p: Promise<void> = (async () => {
-        let cards: Card[] = [];
+        let raw: unknown = null;
+        chunks++;
         if (claude) {
-          try { cards = toCards(await claude.extract(ch.text, title, author, sec.title), ctx, sec, pillar()); }
+          try { raw = await claude.extract(ch.text, title, author, sec.title); }
           catch (e) {
             if (signal.aborted) return;
             note = `Finished on this device because ${(e as Error).message}.`;
             claude = null;
           }
         }
-        if (!cards.length && !claude) cards = extractSection(ch.sec, ctx, pillar(), 3);
-        send(cards);
-        emit({ type: 'progress', job, done: sec.frac * 0.98, label: sec.title });
+        if (signal.aborted) return;
+        // An empty list is an answer: the passage held no idea. Anything else means the chunk was not read.
+        const read = Array.isArray((raw as { cards?: unknown } | null)?.cards);
+        if (!read) missed++;
+        send(read ? toCards(raw, ctx, sec, pillar()) : extractSection(ch.sec, ctx, pillar(), 3));
+        emit({ type: 'progress', job, done: sec.frac * 0.98, label: sec.title, cost: paid?.cost });
       })().finally(() => pool.delete(p));
       pool.add(p);
       if (!claude) await p;
     }
   }
-  const cost = claude;
   await Promise.all(pool);
   if (signal.aborted) return;
   if (!total) throw new Error('No ideas were found in this file. It may be too short, or made mostly of images or tables.');
-  emit({ type: 'done', job, pillar: pillar(), ms: Math.round(performance.now() - t0), note, cost: cost?.cost });
+  if (paid && missed && !note) note = `Claude could not read ${missed} of ${chunks} parts, so ${missed > 1 ? 'those were' : 'that one was'} read on this device.`;
+  emit({ type: 'done', job, pillar: pillar(), ms: Math.round(performance.now() - t0), note, cost: paid?.cost });
 }

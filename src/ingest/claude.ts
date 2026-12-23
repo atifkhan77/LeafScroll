@@ -75,6 +75,7 @@ export function claudeEngine(key: string, model: string, signal: AbortSignal) {
   let cost = 0;
   return {
     get cost() { return cost; },
+    /** The model's answer, which may hold no cards, or null when this chunk failed. */
     async extract(text: string, book: string, author: string, chapter: string): Promise<unknown> {
       try {
         const res = await client.beta.messages.create({
@@ -97,7 +98,7 @@ export function claudeEngine(key: string, model: string, signal: AbortSignal) {
         if (e instanceof Anthropic.RateLimitError) throw new FatalClaudeError('the Claude rate limit was reached');
         if (e instanceof Anthropic.APIConnectionError) throw new FatalClaudeError('Claude could not be reached');
         if (e instanceof Anthropic.BadRequestError) throw new FatalClaudeError(/credit|billing/i.test(e.message) ? 'the Claude account is out of credit' : 'Claude rejected the request');
-        return null; // one bad chunk: the caller falls back to the on-device engine
+        return null; // one bad chunk: the caller reads it on the device
       }
     },
   };

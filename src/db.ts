@@ -40,5 +40,7 @@ const run = async (stores: (keyof Stores)[], f: (tx: IDBTransaction) => void) =>
 };
 export const put = <K extends keyof Stores>(s: K, ...v: Stores[K][]) => run([s], (tx) => v.forEach((x) => tx.objectStore(s).put(x)));
 export const del = (s: keyof Stores, ...k: string[]) => run([s], (tx) => k.forEach((x) => tx.objectStore(s).delete(x)));
+/** Several stores at once: all of it is written, or none. */
+export const putAll = (rows: { [K in keyof Stores]?: Stores[K][] }) => run(Object.keys(rows) as (keyof Stores)[], (tx) => { for (const [s, xs] of Object.entries(rows)) for (const x of xs) tx.objectStore(s).put(x); });
 export const setKv = (k: string, v: unknown) => put('kv', { k, v });
 export const wipe = () => run(Object.keys(KEYS) as (keyof Stores)[], (tx) => { for (const s of Object.keys(KEYS)) tx.objectStore(s).clear(); });

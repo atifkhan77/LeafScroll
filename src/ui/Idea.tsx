@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Card, Quiz } from '../types.ts';
 import { PILLARS } from '../types.ts';
 import { isDue } from '../algo.ts';
-import { S, answerRecall, plant, releaseVine } from '../store.ts';
+import { S, answerRecall, hideCard, plant, releaseVine } from '../store.ts';
 import { Graft } from './Graft.tsx';
 import { VinesOf } from './Vine.tsx';
+import { EditCard } from './EditCard.tsx';
 
 export const LEAF = 'M2 32 C2 12 14 3 32 2 C32 20 22 32 2 32 Z';
 export const color = (p: string) => ({ '--c': `var(--${p})` }) as any;
@@ -33,7 +34,7 @@ function SelfCheck({ onAnswer }: { onAnswer: (ok: boolean) => void }) {
   return <div class="quiz" role="group" aria-label="Still with you?"><p>Still with you?</p><div class="row check">{b(true, 'Yes')}{b(false, 'Not quite')}</div></div>;
 }
 
-export function Idea({ card, ask, onTakes, children }: { card: Card; ask?: boolean; onTakes: () => void; children?: any }) {
+export function Idea({ card, ask, onTakes, onGone, children }: { card: Card; ask?: boolean; onTakes: () => void; onGone?: () => void; children?: any }) {
   const node = S.nodes.get(card.id);
   // Fixed at first render, so answering does not swap the layout under the reader's finger.
   const [recall] = useState(() => isDue(node, Date.now()));
@@ -41,11 +42,15 @@ export function Idea({ card, ask, onTakes, children }: { card: Card; ask?: boole
   const [ex, setEx] = useState(false);
   const [quiz, setQuiz] = useState(!!ask);
   const [fresh, setFresh] = useState(false); // planted from this card, just now
+  const [edit, setEdit] = useState(false);
+  const editor = useRef<HTMLButtonElement>(null), edited = useRef(false);
+  useEffect(() => { if (edited.current && !edit) editor.current?.focus({ preventScroll: true }); edited.current = edit; }, [edit]);
   const book = S.books.get(card.bookId);
   const takes = S.takes.filter((t) => t.cardId === card.id).length;
   const pinned = node?.takeId && S.takes.find((t) => t.id === node.takeId);
   const open = !recall || answered;
   const answer = (ok: boolean) => { setAnswered(true); answerRecall(card.id, ok); };
+  if (edit) return <div class="idea"><EditCard card={card} onDone={() => setEdit(false)} /></div>;
   return (
     <div class="idea">
       <div class="top"><span class={'leaf' + (node ? ' on' : '')} aria-hidden="true"><svg viewBox="0 0 34 34"><path d={LEAF} /></svg></span>{recall ? 'From your tree: do you still have this one?' : PILLARS[card.pillar]}</div>
@@ -69,6 +74,8 @@ export function Idea({ card, ask, onTakes, children }: { card: Card; ask?: boole
         {open && card.example && !ex && <button class="btn" onClick={() => setEx(true)}>Show an example</button>}
         {open && !recall && card.quiz && !quiz && <button class="btn" onClick={() => setQuiz(true)}>Test yourself</button>}
         {open && <button class="btn quiet" onClick={onTakes}>{takes ? `${takes} counter-take${takes > 1 ? 's' : ''}` : 'Add a counter-take'}</button>}
+        {open && <button ref={editor} class="btn quiet" onClick={() => setEdit(true)}>Edit card</button>}
+        {!node && <button class="btn quiet" onClick={() => { hideCard(card.id); onGone?.(); }}>Not a good idea</button>}
         {children}
       </div>
     </div>

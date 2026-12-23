@@ -1,4 +1,4 @@
-// Runs both migrations and the seed in an in-memory Postgres and attacks the private tables.
+// Runs all migrations and the seed in an in-memory Postgres and attacks the private tables.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -10,7 +10,7 @@ await db.exec(`create schema auth; create table auth.users (id uuid primary key)
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
   create role authenticated; create role anon; grant usage on schema auth, public to authenticated, anon;
   alter default privileges in schema public grant all on tables to authenticated, anon;`);
-for (const f of ['migrations/0001_init.sql', 'migrations/0002_v2.sql', 'seed.sql']) await db.exec(readFileSync('supabase/' + f, 'utf8'));
+for (const f of ['migrations/0001_init.sql', 'migrations/0002_v2.sql', 'migrations/0003_uprooted.sql', 'seed.sql']) await db.exec(readFileSync('supabase/' + f, 'utf8'));
 await db.exec(`insert into auth.users values ('${A}'), ('${B}')`);
 const [C1, C2, C3] = (await db.query<any>('select id from idea_cards order by id limit 3')).rows.map((r) => r.id as string);
 
@@ -97,11 +97,33 @@ test('uprooting clears the note and its vines, for that reader only', async () =
   assert.equal(await body(A, C1), 'replanted');
 });
 
+test('removed leaves are remembered, for their owner only', async () => {
+  const ago = (m: number) => `now() - interval '${m} minutes'`;
+  const leaf = (at: string) => as(A, `insert into user_tree_nodes (user_id, card_id, planted_at) values ('${A}', '${C3}', ${at}) on conflict (user_id, card_id) do update set planted_at = excluded.planted_at`);
+  const cut = (at: string) => as(A, `insert into uprooted values ('${A}', '${C3}', ${at}) on conflict (user_id, card_id) do update set at = excluded.at`);
+  const planted = async () => (await as(A, `select 1 from user_tree_nodes where user_id = '${A}' and card_id = '${C3}'`)).rows.length;
+  const marks = async (u: string) => (await as(u, `select 1 from uprooted where card_id = '${C3}'`)).rows.length;
+  await leaf(ago(30)); await cut(ago(20));
+  assert.equal(await planted(), 0);
+  assert.equal(await marks(A), 1);
+  assert.equal(await marks(B), 0);
+  await rejects(null, 'select * from uprooted', ANON);
+  await rejects(B, `insert into uprooted values ('${A}', '${C2}')`, RLS);
+  await leaf(ago(30)); assert.equal(await planted(), 0, 'a stale copy is refused');
+  await leaf(ago(10)); assert.equal(await planted(), 1, 'planting again is accepted');
+  assert.equal(await marks(A), 0);
+  await cut(ago(20)); assert.equal(await planted(), 1, 'a late, older removal does not touch it');
+  await as(A, `delete from user_tree_nodes where card_id = '${C3}'`);
+  assert.equal(await marks(A), 1, 'an older app version is remembered too');
+  await leaf(ago(10)); assert.equal(await planted(), 0);
+});
+
 test('cascades leave nothing behind', async () => {
   await as(B, `insert into user_tree_nodes (user_id, card_id) values ('${B}', '${C2}')`);
   await db.exec(`delete from idea_cards where id = '${C2}'`);
   assert.equal(await count('vines', B), 0);
   await db.exec(`delete from auth.users where id = '${B}'`);
   assert.equal(await count('leaf_notes', B), 0);
+  assert.equal(await count('uprooted', B), 0);
   assert.ok(await count('leaf_notes', A));
 });

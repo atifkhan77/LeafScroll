@@ -4,6 +4,7 @@ import { S, bookCards, cancelJob, openBook, removeBook, setPrefs, upload, warmWo
 import { cloud } from '../cloud.ts';
 import { color } from './Idea.tsx';
 
+const money = (n?: number) => (!n ? '' : n < 0.01 ? ' Claude cost less than $0.01.' : ` Claude cost about $${n.toFixed(2)}.`);
 const secs = (ms: number) => (ms < 950 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`);
 
 function JobRow({ j }: { j: Job }) {
@@ -17,7 +18,7 @@ function JobRow({ j }: { j: Job }) {
       </div>
       {live && <div class="meter"><i style={{ width: Math.max(3, j.done * 100) + '%' }} /></div>}
       <p class="soft small">
-        {j.error ?? (live ? (j.count ? `${j.count} ideas so far${j.label ? `. Reading “${j.label.slice(0, 60)}”` : ''}` : 'Opening the book…') : `${j.count} ideas in ${secs(j.ms!)}.${j.cost ? ` Claude cost about $${j.cost.toFixed(2)}.` : ''} ${j.note ?? ''}`)}
+        {j.error ? j.error + money(j.cost) : (live ? (j.count ? `${j.count} ideas so far${j.label ? `. Reading “${j.label.slice(0, 60)}”` : ''}` : 'Opening the book…') : `${j.count} ideas in ${secs(j.ms!)}.${money(j.cost)} ${j.note ?? ''}`)}
       </p>
       {j.count > 0 && j.bookId && <button class="btn main slim" style={{ marginTop: 12 }} onClick={() => openBook(j.bookId!)}>{live ? 'Start reading now' : 'Read the first 8'}</button>}
     </div>

@@ -5,10 +5,12 @@ import './styles/graft.css';
 import './styles/vine.css';
 import './styles/tree.css';
 import './styles/ask.css';
+import './styles/list.css';
 import { S, boot, closeVine, ensureDeck, releaseVine, today, useStore } from './store.ts';
 import { cloud } from './cloud.ts';
 import { Feed } from './ui/Feed.tsx';
 import { Compare, Tree } from './ui/Tree.tsx';
+import { Leaves } from './ui/Leaves.tsx';
 import { Library } from './ui/Library.tsx';
 import { VineSheet } from './ui/Vine.tsx';
 import { You } from './ui/You.tsx';
@@ -48,19 +50,19 @@ function App({ first }: { first: boolean }) {
     return () => removeEventListener('hashchange', h);
   }, []);
   const [route, arg = ''] = hash.split(/=(.*)/s);
-  const tab = route === 'compare' || route === 'u' ? 'tree' : TABS.some(([t]) => t === route) ? route : 'today';
+  const tab = route === 'compare' || route === 'u' || route === 'list' ? 'tree' : TABS.some(([t]) => t === route) ? route : 'today';
   return (
     <div class="shell">
       <main>
         {route === 'compare' ? <Compare code={arg} onTap={setCard} /> : route === 'u' ? <Compare code={arg} load={() => cloud.tree(decodeURIComponent(arg))} onTap={setCard} />
-          : tab === 'tree' ? <Tree onTap={setCard} onAsk={() => setAsk(true)} /> : tab === 'library' ? <Library /> : tab === 'you' ? <You /> : <Feed onTakes={setTakes} />}
+          : route === 'list' ? <Leaves onTap={setCard} /> : tab === 'tree' ? <Tree onTap={setCard} onAsk={() => setAsk(true)} /> : tab === 'library' ? <Library /> : tab === 'you' ? <You /> : <Feed onTakes={setTakes} />}
       </main>
       <nav aria-label="Main">{TABS.map(([t, n, icon]) => <a key={t} href={'#' + t} aria-current={t === tab ? 'page' : undefined}>{icon}{n}</a>)}</nav>
       {ask && <Suspense fallback={null}><AskSheet onClose={() => setAsk(false)} onOpen={setCard} /></Suspense>}
       {card && <CardSheet key={card} id={card} onClose={() => { setCard(null); releaseVine(); }} onTakes={() => setTakes(card)} />}
       {takes && <TakesSheet id={takes} onClose={() => setTakes(null)} />}
       {S.vineOpen && S.vineOffer && <VineSheet pair={S.vineOffer} onClose={closeVine} />}
-      {S.toast && <div class="toast" role="status">{S.toast}</div>}
+      {S.toast && <div class="toast" role="status">{S.toast}{S.toastAct && <button onClick={S.toastAct.run}>{S.toastAct.label}</button>}</div>}
       {first && <Splash />}
     </div>
   );
