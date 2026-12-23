@@ -41,7 +41,7 @@ await pg.exec(`create schema auth; create table auth.users (id uuid primary key)
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
   create role authenticated; create role anon; grant usage on schema auth, public to authenticated, anon;
   alter default privileges in schema public grant all on tables to authenticated, anon;`);
-for (const f of ['migrations/0001_init.sql', 'migrations/0002_v2.sql', 'migrations/0003_uprooted.sql', 'seed.sql']) await pg.exec(readFileSync('supabase/' + f, 'utf8'));
+for (const f of ['migrations/0001_init.sql', 'migrations/0002_v2.sql', 'migrations/0003_uprooted.sql', 'migrations/0004_newest_removal.sql', 'seed.sql']) await pg.exec(readFileSync('supabase/' + f, 'utf8'));
 
 type Net = { offline: boolean; refuse: string; uid: string };
 /** The part of supabase-js that the app uses, turned into SQL and run as the signed-in reader. */

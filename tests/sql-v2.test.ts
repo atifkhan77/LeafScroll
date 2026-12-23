@@ -10,7 +10,7 @@ await db.exec(`create schema auth; create table auth.users (id uuid primary key)
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
   create role authenticated; create role anon; grant usage on schema auth, public to authenticated, anon;
   alter default privileges in schema public grant all on tables to authenticated, anon;`);
-for (const f of ['migrations/0001_init.sql', 'migrations/0002_v2.sql', 'migrations/0003_uprooted.sql', 'seed.sql']) await db.exec(readFileSync('supabase/' + f, 'utf8'));
+for (const f of ['migrations/0001_init.sql', 'migrations/0002_v2.sql', 'migrations/0003_uprooted.sql', 'migrations/0004_newest_removal.sql', 'seed.sql']) await db.exec(readFileSync('supabase/' + f, 'utf8'));
 await db.exec(`insert into auth.users values ('${A}'), ('${B}')`);
 const [C1, C2, C3] = (await db.query<any>('select id from idea_cards order by id limit 3')).rows.map((r) => r.id as string);
 
@@ -116,6 +116,15 @@ test('removed leaves are remembered, for their owner only', async () => {
   await as(A, `delete from user_tree_nodes where card_id = '${C3}'`);
   assert.equal(await marks(A), 1, 'an older app version is remembered too');
   await leaf(ago(10)); assert.equal(await planted(), 0);
+
+  const at = async () => (await as(A, `select extract(epoch from now() - at)::int s from uprooted where card_id = '${C3}'`)).rows[0].s as number;
+  await cut(ago(5)); await cut(ago(50));
+  await leaf(ago(20)); assert.equal(await planted(), 0, 'an older removal arriving late does not replace a newer one');
+  await cut(`now() + interval '1 day'`); assert.ok(await at() >= 0, 'a removal is never dated in the future');
+  await as(A, `delete from uprooted where card_id = '${C3}'`);
+  await leaf(`now() + interval '1 day'`); await cut(`now() + interval '1 day'`);
+  assert.equal(await planted(), 0, 'a leaf from a device with a fast clock can still be removed');
+  await leaf(`now() + interval '1 day' - interval '1 minute'`); assert.equal(await planted(), 0, 'and its stale copy is refused');
 });
 
 test('cascades leave nothing behind', async () => {

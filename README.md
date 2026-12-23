@@ -127,7 +127,7 @@ A question to your tree that suggests self-harm gets a pointer to human help ins
 
 Sync, the shared pool of books, public trees and shared counter-takes need a [Supabase](https://supabase.com) project. Everything else works without one.
 
-1. Create a project and run these in order: `supabase/migrations/0001_init.sql`, `supabase/migrations/0002_v2.sql`, `supabase/migrations/0003_uprooted.sql`, `supabase/seed.sql`.
+1. Create a project and run these in order: `supabase/migrations/0001_init.sql`, `supabase/migrations/0002_v2.sql`, `supabase/migrations/0003_uprooted.sql`, `supabase/migrations/0004_newest_removal.sql`, `supabase/seed.sql`.
 2. Copy `.env.example` to `.env.local` and fill in the URL and anon key.
 3. Add your site's address to the Auth redirect list.
 
@@ -139,7 +139,8 @@ If you already run an earlier version, apply the migrations you do not have yet,
 - **Removing a leaf removes it on every device,** even if you were offline at the time. Planting it again brings it back.
 - **Edited and removed cards** stay on the device where you changed them. A backup carries them to another one.
 - **When two devices edit the same note,** the later edit wins by device clock.
-- **Edits made while signed out** go to the next account that signs in on that device.
+- **Edits made while signed out** wait for the last account that was signed in on that device, or for the first one to sign in. Another account's notes, vines and removals are never touched.
+- **A shared browser still shows one tree.** Leaves left on it are added to the next account that signs in. Use separate browser profiles to keep two people's trees apart.
 
 After changing `src/seed.ts`, run `node supabase/make-seed.ts`.
 

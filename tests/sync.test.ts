@@ -115,3 +115,43 @@ test('a restored leaf comes back on every device, with its note and vine', async
     assert.equal(d.S.vines.get(vineId(X, Y))?.name, 'joined');
   }
 });
+
+for (const how of ['signed out', 'offline, then signed out'] as const) test(`a leaf removed ${how} never reaches the next account on the same browser`, async () => {
+  const [ann, bob] = [await reader(), await reader()], other = await device(bob);
+  other.plant(X); other.plant(Y); other.setGraft(X, 'Bob’s note'); other.nameVine({ a: X, b: Y, tag: 't' } as any, 'Bob’s vine'); await other.idle();
+  const d = await device(ann);
+  d.plant(X); d.plant(Y); d.setGraft(X, 'Ann’s note'); d.nameVine({ a: X, b: Y, tag: 't' } as any, 'Ann’s vine'); await d.idle();
+  if (how === 'signed out') { await d.signIn(null); d.uproot(X); }
+  else { d.net.offline = true; d.uproot(X); await d.idle(); await d.signIn(null); d.net.offline = false; }
+  await d.signIn(bob);
+  assert.deepEqual(await leaves(bob), [X, Y].sort());
+  assert.equal((await server('leaf_notes', bob)).find((r) => r.card_id === X)?.body, 'Bob’s note');
+  assert.equal((await server('vines', bob))[0].name, 'Bob’s vine');
+  assert.ok(has(d, X), 'and Bob sees his own leaf here');
+  assert.equal(d.S.nodes.get(X)!.graft, 'Bob’s note');
+  // It still reaches the account it was meant for, even after a restart.
+  await d.signIn(null);
+  const again = await device(null, d); await again.signIn(ann);
+  assert.deepEqual(await leaves(ann), [Y]);
+  assert.deepEqual(await leaves(bob), [X, Y].sort());
+});
+
+test('a note written after signing out waits for its own account', async () => {
+  const [ann, bob] = [await reader(), await reader()], d = await device(ann);
+  d.plant(X); await d.idle(); await d.signIn(null);
+  d.setGraft(X, 'for Ann only'); await d.signIn(bob);
+  assert.ok(!(await server('leaf_notes', bob)).some((r) => r.body));
+  await d.signIn(null); await d.signIn(ann);
+  assert.equal((await server('leaf_notes', ann))[0].body, 'for Ann only');
+});
+
+test('edits waiting from an older version: additions are sent, removals with no account are dropped', async () => {
+  const me = await reader(), a = await device(me);
+  a.plant(X); a.plant(Y); await a.idle();
+  const b = await device(null);
+  b.plant(Z); b.setGraft(Z, 'kept');
+  b.box.unsynced = JSON.stringify({ leaves: { [X]: { at: Date.now(), v: null }, [Z]: { at: Date.now(), v: 'plant' } }, notes: { [Z]: { at: Date.now(), v: 'kept' } }, vines: {}, takes: {} });
+  const next = await device(null, b); await next.signIn(me);
+  assert.deepEqual(await leaves(me), [X, Y, Z].sort());
+  assert.equal((await server('leaf_notes', me))[0].body, 'kept');
+});
