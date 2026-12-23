@@ -1,5 +1,6 @@
-// On-device idea engine. The distilled model scores every sentence as
-// core / mechanism / example / noise; this file turns those scores into cards:
+// On-device idea engine. One small model scores every sentence as core / mechanism /
+// example / noise, a second (picker.ts) says how well it would stand as a leaf. This
+// file turns those scores into cards:
 //   pick a standalone claim -> find the sentence that explains it ->
 //   find the concrete case nearby -> name it -> build a recall question.
 import type { Card, Pillar, Quiz, Section } from '../types.ts';
@@ -7,6 +8,8 @@ import { cardId } from '../ids.ts';
 import { classify, type Weights } from './features.ts';
 import { D, SCALE, W64 } from './weights.ts';
 import { contentStems, splitSentences, stem, STOP, words } from './text.ts';
+import { pickScore } from './picker.ts';
+import { PICK, PICK_MIN } from './pick-weights.ts';
 import { countPillars, type PillarCounts } from './pillars.ts';
 
 const bin = atob(W64);
@@ -166,12 +169,8 @@ export function extractSection(sec: Section, ctx: ExtractCtx, pillar: Pillar, li
   const scored = sents
     .map((x) => {
       const t = asLeaf(x);
-      if (!t || x.p[3] > 0.55) return null;
-      const n = t.length;
-      const central = centrality(x, tf, maxTf);
-      const score = x.p[0] * 1.5 - x.p[3] * 0.7 - x.p[2] * 0.35 + 0.45 * central
-        + (x.pos === 0 ? 0.12 : 0) + (x.pos === x.len - 1 && x.len > 2 ? 0.08 : 0)
-        + (n >= 55 && n <= 170 ? 0.18 : n > 220 ? -0.2 : 0) - 0.09 * Math.min(3, t.slice(1).match(/[ (][A-Z][a-z]+/g)?.length ?? 0) - (/\b(this|these|those|such)\b/i.test(t) ? 0.14 : 0) - (/\b(was|were|had)\b/.test(t) ? 0.16 : 0) - (/\b(he|she|him|her|his)\b/i.test(t) && !/\b(man|prince|who|person|one|leader|ruler|general)\b/i.test(t) ? 0.25 : 0);
+      if (!t) return null;
+      const score = pickScore({ t, p: x.p, central: centrality(x, tf, maxTf), pos: x.pos, len: x.len, prev: sents[x.i - 1]?.s ?? '', next: sents[x.i + 1]?.s ?? '' }, PICK);
       return { x, t, score };
     })
     .filter((v): v is NonNullable<typeof v> => !!v)
@@ -183,7 +182,7 @@ export function extractSection(sec: Section, ctx: ExtractCtx, pillar: Pillar, li
   const cards: Card[] = [];
   const picks: typeof scored = [];
   for (const c of scored) {
-    if (picks.length >= want || c.score < 0.5) break;
+    if (picks.length >= want || c.score < PICK_MIN) break;
     if (picks.some((p) => Math.abs(p.x.i - c.x.i) < 4)) continue; // spread across the chapter
     if (ctx.seen.some((s) => similarity(s, c.x.st) > 0.6)) continue; // near-duplicate elsewhere in the book
     picks.push(c);

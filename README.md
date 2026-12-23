@@ -22,7 +22,7 @@ npm run e2e        # drives the build in installed Chrome; optional args: book.e
 | Assemble, name and de-duplicate cards, write a recall question | `extract.ts` |
 | Or send 600 to 1,000 word chunks to Claude | `claude.ts` |
 
-**On-device engine (default).** A 4 KB model trained on 570 sentences labelled by Claude (`model/labels.tsv`). It selects the author's own sentences; it cannot write new ones, and its questions are fill-in-the-word. In leave-one-book-out testing, 60% of its top-ranked claims were labelled as claims, against 25% for a random pick. More labels are the cheapest way to improve it: add rows, then `npm run train`. To see the cards for a file: `node model/try.ts book.epub`.
+**On-device engine (default).** Two small models, about 36 KB together. The *picker* decides which sentences become leaves; a second model finds the explanation and example to go with them. They select the author's own sentences and cannot write new ones, and the questions are fill-in-the-word. On 20 books neither engine had seen, graded blind, 48% of the picker's cards were usable against 33% for the hand-tuned formula it replaced, counting only cards where the two differed. So about half its cards still miss. How it was trained, tested and can be retrained: `model/PICKER.md`. The second model learns from `model/labels.tsv` with `npm run train`. To see the cards for a file: `node model/try.ts book.epub`.
 
 **Claude engine.** The reader adds an API key under You. It writes each idea fresh, with a scenario question. If the key fails or the network drops, the rest of the book is finished on the device. The default model, Claude Opus 5.6, requires 30-day data retention on the Anthropic account.
 
