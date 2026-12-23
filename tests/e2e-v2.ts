@@ -416,6 +416,7 @@ async function care(colorScheme: 'light' | 'dark') {
   const snap = async (q: Page, n: string) => { await q.waitForTimeout(350); await shot(q, `care-${colorScheme}-${n}`); await fits(q, n); };
   const theme = { k: 'prefs', v: { theme: colorScheme === 'dark' ? 'linear-violet' : 'warm-parchment', name: 'Sam', engine: 'claude', key: 'sk-ant-SECRET', model: 'claude-opus-5-6' } };
   await seed(p, 2, { nodes: [{ ...plantNode(OBSTACLE.id, now), graft: 'Try this on Monday.' }, plantNode(GEOGRAPHY.id, now - 1000), plantNode(FORTUNE.id, now - 2000)], kv: [deck(ENVY, LOSS, BROOKS), theme] });
+  await p.addInitScript(() => { navigator.storage.persist = async () => { sessionStorage.asked = +(sessionStorage.asked ?? 0) + 1; return false; }; });
   await p.goto(url); await p.waitForSelector('.slide');
 
   // Remove a card, undo, remove it again.
@@ -436,7 +437,7 @@ async function care(colorScheme: 'light' | 'dark') {
   await button(first, 'Edit card').click();
   await p.getByLabel('Title', { exact: true }).fill('thrown away'); await p.keyboard.press('Escape');
   await first.getByRole('heading', { name: LOSS.title }).waitFor();
-  assert.equal(await p.evaluate(() => document.activeElement?.textContent), 'Edit card', 'focus returns to Edit card');
+  await until('focus returns to Edit card', () => p.evaluate(() => document.activeElement?.textContent === 'Edit card'));
   await button(first, 'Edit card').click(); await snap(p, '3-edit');
   await p.getByLabel('Idea', { exact: true }).fill('Losing ten hurts more than winning ten helps.');
   await p.getByLabel('Title', { exact: true }).fill('Losses Hurt More'); await p.keyboard.press('Enter');
@@ -460,10 +461,14 @@ async function care(colorScheme: 'light' | 'dark') {
   await t.getByLabel('Title', { exact: true }).fill('Land Comes First'); await button(t, 'Save changes').click(); await button(t, 'Close').click();
   await p.locator('.canvas .n[aria-label^="Land Comes First"]').waitFor({ state: 'attached' });
 
+  // The browser is asked to keep the data once, even across a reload.
+  for (const i of [0, 1]) { await p.goto(url + '#today'); await p.waitForSelector('.slide'); await button(p.locator('article.slide').nth(i), 'Plant to tree').click(); await p.waitForTimeout(150); await p.reload(); }
+  assert.equal(await p.evaluate(() => sessionStorage.asked), '1');
+
   // Backup, then a new device.
   await p.goto(url + '#you'); await button(p, 'Save a backup').scrollIntoViewIfNeeded();
   const [file] = await Promise.all([p.waitForEvent('download'), button(p, 'Save a backup').click()]);
-  assert.match(file.suggestedFilename(), /^leafscroll-backup-\d{4}-\d+-\d+\.json$/);
+  assert.match(file.suggestedFilename(), /^leafscroll-backup-\d{4}-\d\d-\d\d\.json$/);
   await p.getByText('Your backup is in').waitFor(); await snap(p, '7-backup');
   const path = await file.path(), text = readFileSync(path, 'utf8');
   assert.ok(!text.includes('SECRET'), 'the API key is in the backup');
@@ -471,9 +476,18 @@ async function care(colorScheme: 'light' | 'dark') {
   await q.goto(url + '#you'); await button(q, 'Restore a backup').waitFor();
   await pick.setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('nope') });
   await q.getByText('This file is not a LeafScroll backup').waitFor();
+  await pick.evaluate((e: HTMLInputElement) => { const t = new DataTransfer(); t.items.add(new File([new Uint8Array(51 * 1024 * 1024)], 'big.json')); e.files = t.files; e.dispatchEvent(new Event('change', { bubbles: true })); });
+  await q.getByText('This file is too large').waitFor();
   await pick.setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(text) });
-  await q.getByText('Restored 2 ideas, 3 leaves and 1 note.').waitFor(); await snap(q, '8-restored');
-  await q.reload(); await tree(q); assert.equal(await planted(q), 3);
+  await q.getByText('5 leaves, 2 ideas and 1 note').waitFor(); await snap(q, '8-confirm');
+  assert.equal((await dump(q)).rows.nodes.length, 0, 'nothing is written before the reader agrees');
+  await button(q, 'Cancel').click(); assert.equal(await button(q, 'Restore').count(), 0);
+  await pick.setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+  await until('focus moves to Restore', () => q.evaluate(() => document.activeElement?.textContent === 'Restore'));
+  await q.keyboard.press('Enter');
+  await q.getByText('Restored 2 ideas, 5 leaves and 1 note.').waitFor(); await snap(q, '9-restored');
+  assert.equal(await q.evaluate(() => document.documentElement.dataset.theme), theme.v.theme, 'a new device gets the settings too');
+  await q.reload(); await tree(q); assert.equal(await planted(q), 5);
   assert.equal((await node(q, OBSTACLE))?.graft, 'Try this on Monday.');
   await ctx.close(); await two.ctx.close();
   return `care, ${colorScheme}: remove, undo, edit, search, back up and restore`;

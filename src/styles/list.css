@@ -18,4 +18,6 @@ input[type=search] { width: 100%; min-height: 46px; padding: 10px 14px; border-r
 .editcard p { margin-top: 8px; }
 .toast button { margin-left: 14px; min-height: 32px; font-weight: 650; text-decoration: underline; }
 .backup .row { margin: 10px 0 18px; }
+.backup p + p { margin-top: 8px; }
+.backup .said:not(:empty) { margin-bottom: 16px; }
 @media (max-width: 480px) { .filters { grid-template-columns: 1fr 1fr; } }

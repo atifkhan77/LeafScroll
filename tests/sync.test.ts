@@ -107,7 +107,7 @@ test('a restored leaf comes back on every device, with its note and vine', async
   a.uproot(X); await a.idle(); await b.sync();
   assert.ok(!has(b, X));
   const r = await a.backup.restore(a.backup.parseBackup(file)); await a.idle();
-  assert.deepEqual(r, { books: 0, cards: 0, leaves: 1, notes: 1, vines: 1, takes: 0 });
+  assert.deepEqual(r, { books: 0, cards: 0, leaves: 1, notes: 1, vines: 1, takes: 0, skipped: 0 });
   await a.sync(); await b.sync(); await a.sync();
   for (const d of [a, b]) {
     assert.ok(has(d, X));

@@ -29,6 +29,7 @@ export const S = {
   toast: '' as string,
   toastAct: null as { label: string; run: () => void } | null,
   hidden: {} as Record<string, number>, // cards the reader rejected, and when. A planted card is never hidden.
+  asked: false, // whether the browser was asked to keep this app's data
   edits: 0, // cards edited since the app opened, so the tree knows to redraw their titles
   storageError: false,
 };
@@ -70,6 +71,7 @@ export async function boot() {
     S.plants = (d.kv.get('plants') as number) ?? 0;
     Object.assign(S.prefs, d.kv.get('prefs'));
     S.deck = (d.kv.get('deck') as Deck) ?? null;
+    S.asked = d.kv.get('asked') === true;
     S.seen = (d.kv.get('seen') as Record<string, number>) ?? {};
     S.hidden = (d.kv.get('hidden') as Record<string, number>) ?? {};
     for (const id of Object.keys(S.hidden)) if (isHidden(id)) S.cards.delete(id);
@@ -102,6 +104,14 @@ export function toast(t: string, act: typeof S.toastAct = null) {
 }
 export function clearToast() { S.toast = ''; S.toastAct = null; bump(); }
 
+/** Browsers may clear a site's data when space runs low. Asked once, when there is first something to lose. A refusal changes nothing. */
+export function keepData() {
+  if (S.asked) return;
+  S.asked = true;
+  save(db.setKv('asked', true));
+  navigator.storage?.persist?.().catch(() => {});
+}
+
 /** Listeners fire after a local change, so the optional cloud module can sync without the core knowing it exists. */
 export const hooks: { /** `was` is the leaf before the change: absent when newly planted. */ node?: (id: string, n: TreeNode | null, was?: TreeNode) => void; graft?: (id: string, text: string | null) => void; vine?: (id: string, v: Vine | null) => void } = {};
 
@@ -118,6 +128,7 @@ export function plant(id: string) {
   S.plants++;
   save(db.setKv('plants', S.plants));
   if (S.plants % 3 === 0) { S.vineOffer = findPair(S.cards, S.nodes, S.vines, id); S.vineFrom = id; }
+  keepData();
   navigator.vibrate?.(12);
   bump();
 }

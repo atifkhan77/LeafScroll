@@ -29,7 +29,7 @@ test('a backup moves everything to an empty device, without the API key or other
   const a = await full(), text = JSON.stringify(a.backup.makeBackup());
   assert.doesNotMatch(text, /SECRET|sk-ant|stranger/);
   const b = await device(null), r = await b.backup.restore(b.backup.parseBackup(text));
-  assert.deepEqual(r, { books: 1, cards: 2, leaves: 2, notes: 1, vines: 1, takes: 1 });
+  assert.deepEqual(r, { books: 1, cards: 2, leaves: 2, notes: 1, vines: 1, takes: 1, skipped: 0 });
   const c = await device(null, b); // read back from disk
   for (const d of [b, c]) {
     assert.deepEqual(plain(d.S.nodes), plain(a.S.nodes));
@@ -37,14 +37,14 @@ test('a backup moves everything to an empty device, without the API key or other
     assert.equal(d.S.cards.get(Q.id)!.title, 'Better');
     assert.ok(!d.S.cards.has(R.id), 'a rejected card stays away');
     assert.ok(d.S.takes.some((t) => t.body === 'mine'));
-    assert.equal(d.S.prefs.key, '');
+    assert.deepEqual([d.S.prefs.key, d.S.prefs.name, d.S.prefs.engine, d.S.plants], ['', 'Sam', 'claude', 2]);
   }
-  assert.deepEqual(Object.values(await b.backup.restore(b.backup.parseBackup(text))), [0, 0, 0, 0, 0, 0], 'restoring twice adds nothing');
+  assert.deepEqual(Object.values(await b.backup.restore(b.backup.parseBackup(text))), [0, 0, 0, 0, 0, 0, 0], 'restoring twice adds nothing');
 });
 
 test('restoring keeps what is already here', async () => {
   const a = await full(), b = await device(null), file = a.backup.makeBackup();
-  b.plant(X); b.setGraft(X, 'newer note'); b.plant(Y);
+  b.plant(X); b.setGraft(X, 'newer note'); b.plant(Y); b.setPrefs({ name: 'Here' });
   b.S.nodes.set(X, { ...b.S.nodes.get(X)!, stage: 2 });
   file.leaves.find((n) => n.cardId === X)!.graft = 'older note';
   file.leaves.find((n) => n.cardId === P.id)!.stage = 1;
@@ -53,10 +53,11 @@ test('restoring keeps what is already here', async () => {
   assert.equal(b.S.nodes.get(X)!.stage, 2);
   assert.equal(b.S.nodes.get(P.id)!.stage, 1);
   assert.ok(b.S.nodes.has(Y));
+  assert.equal(b.S.prefs.name, 'Here', 'settings in use are not replaced');
 });
 
 test('wrong, newer and damaged files are refused, and bad records are left out', async () => {
-  const a = await full(), { parseBackup, restore } = a.backup, good = a.backup.makeBackup();
+  const a = await full(), { parseBackup } = a.backup, good = a.backup.makeBackup();
   assert.throws(() => parseBackup('{"app":"leafscr'), /part of it is missing/);
   for (const x of ['null', '[]', '{}', '"x"', '{"app":"other"}']) assert.throws(() => parseBackup(x), /not a LeafScroll backup/);
   assert.throws(() => parseBackup(JSON.stringify({ ...good, version: 2 })), /newer version/);
@@ -64,11 +65,12 @@ test('wrong, newer and damaged files are refused, and bad records are left out',
   bad.leaves.push({ cardId: 'x', stage: 0 }, null, { cardId: Y, stage: 9 }, { cardId: Y, stage: 1, plantedAt: 1e300, nextReviewAt: 1e300, graft: 'n'.repeat(999) });
   bad.cards.push({ ...P, id: crypto.randomUUID(), pillar: 'magic' }, 7, { ...P, id: crypto.randomUUID(), bookId: crypto.randomUUID() });
   bad.vines.push({ id: crypto.randomUUID(), a: X, b: X, name: 'self' }); bad.takes = 'none'; bad.hidden = [1]; delete bad.seen;
+  bad.settings = { theme: '<x>', name: 'n'.repeat(99), engine: 'x', model: 7, key: 'sk-ant-SECRET' }; bad.plants = 'many';
   const b = await device(null);
-  assert.deepEqual(await b.backup.restore(b.backup.parseBackup(JSON.stringify(bad))), { books: 1, cards: 2, leaves: 3, notes: 2, vines: 1, takes: 0 });
+  assert.deepEqual(await b.backup.restore(b.backup.parseBackup(JSON.stringify(bad))), { books: 1, cards: 2, leaves: 3, notes: 2, vines: 1, takes: 0, skipped: 7 });
+  assert.deepEqual(b.S.prefs, { theme: 'linear-violet', name: 'n'.repeat(40), engine: 'local', key: '', model: 'claude-opus-5-6' });
   const n = b.S.nodes.get(Y)!;
   assert.ok(new Date(n.plantedAt).toISOString() && new Date(n.nextReviewAt!).toISOString() && n.graft!.length === 140);
-  void restore;
 });
 
 test('if the disk is full, nothing changes', async () => {

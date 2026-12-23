@@ -28,7 +28,7 @@ It runs in the browser, installs like an app, works offline and needs no account
 | **Counter-takes** | Add a contradiction, nuance, example or link to another book to any idea. |
 | **Search leaves** | Find a leaf by a word, book, subject or your own note, in a plain list. |
 | **Fix or remove a card** | Rewrite a card's title and idea, or tap "Not a good idea" and it stays away, even if the book is read again. |
-| **Back up and restore** | Save your ideas, leaves, notes, vines and counter-takes in one file. Restoring adds to what is already there. |
+| **Back up and restore** | Save your ideas, leaves, notes, vines and counter-takes in one file. You see what a file holds before you restore it, and restoring only adds. |
 | **Compare trees** | Share a link and see where two trees overlap. The tree is packed inside the link, so no server is involved. |
 
 The app starts with 32 ideas from well-known books, so there is something to read before you add your own.
@@ -117,7 +117,7 @@ It is tuned to say nothing rather than guess. It finds cards from your own books
 | Questions to your tree | Never stored or sent. |
 | Claude API key | Stored in your browser and sent only to Anthropic. |
 | Share links | Contain your planted ideas, but not your notes or vines. Anyone with the link can read them. |
-| Backup files | Saved to your downloads. They contain your private notes, but not your Claude API key or the book files. |
+| Backup files | Saved to your downloads. They are not encrypted and contain your private notes, but not your Claude API key or the book files. |
 
 Clearing your browser's site data deletes your tree. To keep it, save a backup under **You**. Sync also keeps it, except for leaves from private books.
 
@@ -140,7 +140,7 @@ If you already run an earlier version, apply the migrations you do not have yet,
 - **Edited and removed cards** stay on the device where you changed them. A backup carries them to another one.
 - **When two devices edit the same note,** the later edit wins by device clock.
 - **Edits made while signed out** wait for the last account that was signed in on that device, or for the first one to sign in. Another account's notes, vines and removals are never touched.
-- **A shared browser still shows one tree.** Leaves left on it are added to the next account that signs in. Use separate browser profiles to keep two people's trees apart.
+- **A shared browser still shows one tree.** Leaves left on it are added to the next account that signs in, and that person can see the notes on them. Use separate browser profiles to keep two people's trees apart.
 
 After changing `src/seed.ts`, run `node supabase/make-seed.ts`.
 
