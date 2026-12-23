@@ -1,0 +1,13 @@
+/* ask */
+.askp { margin: 8px 0 14px; }
+.found { margin-top: 26px; }
+.found h3 { font-size: 1.25rem; margin-bottom: 10px; scroll-margin-top: 16px; }
+.found h3:focus { outline: none; }
+.found ul { list-style: none; padding: 0; display: grid; gap: 12px; }
+.hit { display: grid; gap: 8px; width: 100%; min-height: 44px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow-wrap: anywhere; }
+.hit:hover { border-color: var(--soft); }
+.hit:focus-visible { border-radius: 14px; }
+.hitname { font: 600 1.2rem/1.2 var(--serif); }
+.hitnote { font: 1.1rem/1.4 var(--serif); padding-left: 12px; border-left: 3px solid var(--c); }
+.hitnote b { display: block; font: 600 .875rem/1.5 var(--sans); color: var(--c); }
+@media (max-width: 480px) { form:has(#askq) .btn { width: 100%; } }

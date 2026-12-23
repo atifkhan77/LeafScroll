@@ -1,0 +1,31 @@
+{
+  "name": "leafscroll",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.ts",
+    "e2e:v2": "node tests/e2e-v2.ts",
+    "e2e": "node tests/e2e.ts",
+    "train": "node model/train.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@supabase/supabase-js": "^2.121.0",
+    "fflate": "^0.8.4",
+    "pdfjs-dist": "^6.5.438",
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@preact/preset-vite": "^2.10.6",
+    "@types/node": "^26.6.12",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}

@@ -1,0 +1,10 @@
+/* tree: seasons, named vines, notes */
+.canvas .n.due .lf { fill: var(--due); }
+.canvas .n .ring { fill: var(--bg); stroke: var(--due); stroke-width: 2.6; }
+.canvas .note { font: 700 16px var(--serif); fill: var(--link); }
+.canvas path.vine { fill: none; stroke: var(--link); stroke-width: 2.4; stroke-linecap: round; pointer-events: none; }
+.canvas text.vinename { font: 600 14px var(--serif); fill: var(--link); stroke: var(--bg); stroke-width: 4; stroke-linejoin: round; paint-order: stroke; pointer-events: none; }
+.treekey { flex-basis: 100%; }
+.treekey .kd { width: 13px; height: 13px; border: 2.4px solid var(--due); vertical-align: -2px; }
+.treekey .kv { width: 16px; height: 0; border-top: 2.4px solid var(--link); border-radius: 2px; vertical-align: 4px; }
+.treekey b { margin-right: 5px; color: var(--link); }

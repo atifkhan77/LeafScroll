@@ -1,0 +1,13 @@
+/* graft */
+.graft { margin-top: 16px; scroll-margin: 60px 0 16px; overflow-wrap: anywhere; }
+.graft .btn { min-height: 44px; }
+.graft:not(form) .btn { margin-left: -10px; }
+.graft.reveal:not(form) { padding-bottom: 4px; }
+form.graft { position: relative; }
+form.graft:focus { outline: none; }
+form.graft label { margin-top: 0; }
+form.graft textarea { display: block; min-height: 70px; resize: none; field-sizing: content; background: var(--bg); }
+form.graft .row { margin-top: 10px; }
+form.graft .left { margin-left: auto; font-variant-numeric: tabular-nums; }
+.check { margin-top: 10px; }
+.check .btn[aria-pressed=true] { opacity: 1; border-color: var(--accent); }

@@ -1,0 +1,21 @@
+/* naming a vine */
+.vtag { color: var(--text); overflow-wrap: anywhere; }
+.twine { display: block; width: 100%; margin-top: 8px; }
+.twine g path { stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 1; animation: twine .7s ease-out; }
+.twine .l { fill: var(--c); }
+@keyframes twine { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.touching { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.touching > div { min-width: 0; padding: 14px; background: var(--card); border-radius: 14px; overflow-wrap: anywhere; }
+.touching h3 { font-size: 1.08rem; color: var(--c); }
+.touching p { margin-top: 8px; }
+/* Stays in view while the leaves scroll behind it, so a short screen never hides the field. */
+.vform { position: sticky; bottom: 0; margin-top: 4px; padding: 6px 0 10px; background: var(--bg); }
+.vform label { margin-top: 8px; }
+.vform .row { margin-top: 10px; }
+
+/* vines on a leaf */
+.vines { list-style: none; padding: 0; margin-top: 16px; }
+.vines li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.vines li > div { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.vines span { color: var(--c); }
+.vines .btn { min-height: 44px; margin-left: -10px; }

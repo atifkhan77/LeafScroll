@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler", "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx", "jsxImportSource": "preact", "strict": true, "noEmit": true, "skipLibCheck": true,
+    "allowImportingTsExtensions": true, "isolatedModules": true, "types": ["node", "vite/client"],
+    "paths": {
+      "react": ["./node_modules/preact/compat/"], "react-dom": ["./node_modules/preact/compat/"],
+      "react-dom/client": ["./node_modules/preact/compat/client.d.ts"], "react/jsx-runtime": ["./node_modules/preact/jsx-runtime/"]
+    }
+  },
+  "include": ["src", "tests", "model", "vite.config.ts"]
+}
